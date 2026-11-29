@@ -4,5 +4,5 @@ resources:
   - ../base
 images:
   - name: fixture-image
-    newName: ghcr.io/koala-tests/radar-source-fixtures/prov-labels
+    newName: public.ecr.aws/g0i3z6e3/radar-source-fixtures/prov-labels
     newTag: latest

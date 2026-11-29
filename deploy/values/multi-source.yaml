@@ -1,3 +1,3 @@
 image:
-  repository: ghcr.io/koala-tests/radar-source-fixtures/prov-min
+  repository: public.ecr.aws/g0i3z6e3/radar-source-fixtures/prov-min
   tag: latest
