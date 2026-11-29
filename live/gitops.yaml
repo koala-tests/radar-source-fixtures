@@ -1,0 +1,90 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: rsf-argo-single, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: https://github.com/koala-tests/radar-source-fixtures, targetRevision: main, path: deploy/argo-single}
+  destination: {server: https://kubernetes.default.svc, namespace: rsf-argo-single}
+  syncPolicy: {automated: {prune: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: rsf-argo-multi, namespace: argocd}
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/koala-tests/radar-source-fixtures
+      targetRevision: main
+      path: charts/fixture-app
+      helm:
+        releaseName: fixture-multi
+        valueFiles: [$values/deploy/values/multi-source.yaml]
+    - repoURL: https://github.com/koala-tests/radar-source-fixtures
+      targetRevision: main
+      ref: values
+  destination: {server: https://kubernetes.default.svc, namespace: rsf-argo-multi}
+  syncPolicy: {automated: {prune: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: rsf-argo-oos, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: https://github.com/koala-tests/radar-source-fixtures, targetRevision: main, path: deploy/argo-oos}
+  destination: {server: https://kubernetes.default.svc, namespace: rsf-argo-oos}
+  syncPolicy: {automated: {prune: true}, syncOptions: [CreateNamespace=true]}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: rsf, namespace: flux-system}
+spec: {interval: 1m, url: https://github.com/koala-tests/radar-source-fixtures, ref: {branch: main}}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: rsf-flux-ks, namespace: flux-system}
+spec:
+  interval: 60m
+  retryInterval: 2m
+  path: ./deploy/flux-ks
+  prune: true
+  targetNamespace: rsf-flux-ks
+  sourceRef: {kind: GitRepository, name: rsf}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: rsf-flux-ks, labels: {purpose: radar-source-fixtures}}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: rsf-flux-hr, labels: {purpose: radar-source-fixtures}}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: rsf-hr-git, namespace: flux-system}
+spec:
+  interval: 60m
+  targetNamespace: rsf-flux-hr
+  releaseName: rsf-hr-git
+  chart:
+    spec:
+      chart: ./charts/fixture-app
+      sourceRef: {kind: GitRepository, name: rsf}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata: {name: rsf-podinfo-oci, namespace: flux-system}
+spec:
+  interval: 60m
+  url: oci://ghcr.io/stefanprodan/charts/podinfo
+  ref: {semver: "6.7.x"}
+  layerSelector: {mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip, operation: copy}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: rsf-hr-oci, namespace: flux-system}
+spec:
+  interval: 60m
+  targetNamespace: rsf-flux-hr
+  releaseName: rsf-hr-oci
+  chartRef: {kind: OCIRepository, name: rsf-podinfo-oci}
+  values: {replicaCount: 1}
