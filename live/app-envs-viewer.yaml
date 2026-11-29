@@ -1,0 +1,25 @@
+# rsf-shop-viewer reads shop staging fully; in prod it can list Deployments but not Pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: rsf-shop-viewer, namespace: rsf-shop-staging}
+rules:
+  - {apiGroups: [""], resources: [pods, services, events], verbs: [get, list, watch]}
+  - {apiGroups: [apps], resources: [deployments, replicasets], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rsf-shop-viewer, namespace: rsf-shop-staging}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rsf-shop-viewer}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: User, name: rsf-shop-viewer}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: rsf-shop-viewer, namespace: rsf-shop-prod}
+rules:
+  - {apiGroups: [apps], resources: [deployments, replicasets], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rsf-shop-viewer, namespace: rsf-shop-prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rsf-shop-viewer}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: User, name: rsf-shop-viewer}]
