@@ -1,0 +1,5 @@
+apiVersion: v2
+name: fixture-app
+description: Tiny app for Radar workload source tests
+version: 0.1.0
+appVersion: "v1"

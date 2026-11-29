@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixture-app
+  labels:
+    app: fixture-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fixture-app
+  template:
+    metadata:
+      labels:
+        app: fixture-app
+    spec:
+      containers:
+        - name: app
+          image: fixture-image
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {memory: 32Mi}
