@@ -1,0 +1,148 @@
+name: build fixture images
+
+# Each job builds the same tiny app the way a different kind of team would,
+# so Radar's source detection can be tested against real registry output.
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/build.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}/radar-source-fixtures
+
+jobs:
+  buildx:
+    # Variants built with docker/setup-buildx-action + docker/build-push-action.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Default GitHub recipe: provenance (mode=min) stored in the index, no labels.
+          - name: prov-min
+            provenance: "mode=min"
+            labels: false
+          # Provenance mode=max.
+          - name: prov-max
+            provenance: "mode=max"
+            labels: false
+          # Provenance plus docker/metadata-action labels.
+          - name: prov-labels
+            provenance: "mode=min"
+            labels: true
+          # Labels only (provenance turned off).
+          - name: labels-only
+            provenance: "false"
+            labels: true
+          # Nothing: no provenance, no labels. Tag is the short SHA.
+          - name: bare
+            provenance: "false"
+            labels: false
+          # Base image carries another project's OCI labels; the app adds none.
+          - name: inherited
+            provenance: "false"
+            labels: false
+            base: ghcr.io/stefanprodan/podinfo:6.7.1
+          # Repo and commit baked into the image as DD_GIT_* ENV.
+          - name: image-env
+            provenance: "false"
+            labels: false
+            ddenv: true
+          # Multi-platform index with provenance per platform.
+          - name: multiarch
+            provenance: "mode=min"
+            labels: false
+            platforms: linux/amd64,linux/arm64
+          # Uncommitted change in the build context.
+          - name: dirty
+            provenance: "mode=min"
+            labels: false
+            dirty: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the checkout dirty
+        if: matrix.dirty
+        run: echo "local edit $(date -u +%s)" >> app/VERSION
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.platforms
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        if: matrix.labels
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ matrix.name }}
+      - name: short sha
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          provenance: ${{ matrix.provenance }}
+          platforms: ${{ matrix.platforms || 'linux/amd64' }}
+          labels: ${{ matrix.labels && steps.meta.outputs.labels || '' }}
+          build-args: |
+            BASE=${{ matrix.base || 'busybox:1.36' }}
+            DD_GIT_REPOSITORY_URL=${{ matrix.ddenv && format('{0}/{1}', github.server_url, github.repository) || '' }}
+            DD_GIT_COMMIT_SHA=${{ matrix.ddenv && github.sha || '' }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ matrix.name }}:${{ steps.sha.outputs.short }}
+            ${{ env.REGISTRY }}/${{ matrix.name }}:latest
+
+  remote-context:
+    # BuildKit fetches the Git context itself, so provenance records it as the
+    # resolved configSource (uri + commit digest).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: short sha
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: "${{ github.server_url }}/${{ github.repository }}.git#${{ github.sha }}:app"
+          push: true
+          provenance: mode=min
+          tags: |
+            ${{ env.REGISTRY }}/remote-context:${{ steps.sha.outputs.short }}
+            ${{ env.REGISTRY }}/remote-context:latest
+
+  plain-docker:
+    # Plain `docker build` with the runner's default BuildKit (docker driver):
+    # the most common pipeline after build-push-action. No attestations.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - run: |
+          short=${GITHUB_SHA::7}
+          docker build -t "$REGISTRY/plain-docker:$short" -t "$REGISTRY/plain-docker:latest" app
+          docker push "$REGISTRY/plain-docker:$short"
+          docker push "$REGISTRY/plain-docker:latest"
+
+  legacy-builder:
+    # Plain `docker build` with the classic builder: no attestations at all.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - run: |
+          short=${GITHUB_SHA::7}
+          DOCKER_BUILDKIT=0 docker build -t "$REGISTRY/legacy:$short" -t "$REGISTRY/legacy:latest" app
+          docker push "$REGISTRY/legacy:$short"
+          docker push "$REGISTRY/legacy:latest"
