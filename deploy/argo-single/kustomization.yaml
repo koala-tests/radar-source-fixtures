@@ -5,4 +5,4 @@ resources:
 images:
   - name: fixture-image
     newName: public.ecr.aws/g0i3z6e3/radar-source-fixtures/prov-labels
-    newTag: latest
+    newTag: 3bddd44
